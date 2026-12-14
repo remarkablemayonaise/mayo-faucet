@@ -3,7 +3,6 @@ import {
   BASE_FEE,
   Horizon,
   Keypair,
-  Memo,
   Networks,
   Operation,
   TransactionBuilder,
@@ -30,22 +29,6 @@ export class FaucetError extends Error {
   }
 }
 
-// Optional memo for exchange / custodial deposit addresses.
-export function buildMemo(type, value) {
-  const v = String(value ?? "").trim();
-  if (!v) return null;
-  if (type === "id") {
-    if (!/^\d{1,20}$/.test(v) || BigInt(v) > 18446744073709551615n) {
-      throw new FaucetError("A memo ID must be a whole number.");
-    }
-    return Memo.id(v);
-  }
-  if (Buffer.byteLength(v, "utf8") > 28) {
-    throw new FaucetError("A text memo can be at most 28 bytes.");
-  }
-  return Memo.text(v);
-}
-
 const holdsAsset = (account) =>
   account.balances.find(
     (b) => b.asset_code === ASSET_CODE && b.asset_issuer === ASSET_ISSUER
@@ -55,13 +38,13 @@ const holdsAsset = (account) =>
 // account would reuse a sequence number and one would fail.
 let queue = Promise.resolve();
 
-export function fundAccount(address, memo = null) {
-  const job = queue.then(() => send(address, memo));
+export function fundAccount(address) {
+  const job = queue.then(() => send(address));
   queue = job.catch(() => {});
   return job;
 }
 
-async function send(address, memo) {
+async function send(address) {
   let destination;
   try {
     destination = await server.loadAccount(address);
@@ -73,6 +56,12 @@ async function send(address, memo) {
     }
     console.error("loadAccount failed:", e.message);
     throw new FaucetError("Couldn't reach the Stellar network. Try again shortly.", 502);
+  }
+
+  if (destination.data_attr?.["config.memo_required"]) {
+    throw new FaucetError(
+      "This isn't a supported personal wallet. Exchange and custodial wallets are not supported by this faucet. Please use a personal Stellar wallet address."
+    );
   }
 
   if (!holdsAsset(destination)) {
@@ -94,7 +83,6 @@ async function send(address, memo) {
   }).addOperation(
     Operation.payment({ destination: address, asset, amount: CLAIM_AMOUNT })
   );
-  if (memo) builder.addMemo(memo);
   const tx = builder.setTimeout(30).build();
 
   tx.sign(distributor);
@@ -104,11 +92,6 @@ async function send(address, memo) {
     console.log(`Sent ${CLAIM_AMOUNT} ${ASSET_CODE} to ${address} (${result.hash})`);
     return result.hash;
   } catch (e) {
-    if (e.name === "AccountRequiresMemoError" || /requires memo/i.test(e.message || "")) {
-      throw new FaucetError(
-        "That address needs a memo (usually an exchange or custodial wallet). Add your memo under \u201cExchange or custodial wallet?\u201d, or use a personal wallet address."
-      );
-    }
     console.error("Payment failed:", e.response?.data?.extras?.result_codes || e.message);
     throw new FaucetError("The payment failed. Please try again.", 502);
   }

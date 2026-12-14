@@ -10,7 +10,7 @@ import {
   TURNSTILE_SECRET_KEY,
   TURNSTILE_SITE_KEY,
 } from "./src/config/environment.js";
-import { FaucetError, buildMemo, fundAccount } from "./src/services/friendbotService.js";
+import { FaucetError, fundAccount } from "./src/services/friendbotService.js";
 import { clearClaim, lastClaim, recordClaim } from "./src/services/claimStore.js";
 
 const app = express();
@@ -66,17 +66,7 @@ app.post("/friendbot", async (req, res) => {
     return res.status(400).json({ error: "Captcha check failed. Refresh and try again." });
   }
 
-  const memoType = req.body?.memoType === "id" ? "id" : "text";
-  let memo = null;
-  try {
-    memo = buildMemo(memoType, req.body?.memo);
-  } catch (e) {
-    return res.status(400).json({ error: e.message });
-  }
-  // Exchanges share one address between many customers, so the memo is part of the cooldown key.
-  const memoTag = memo ? `:${memoType}:${String(req.body.memo).trim()}` : "";
-
-  const keys = [`addr:${address}${memoTag}`, `ip:${req.ip}`];
+  const keys = [`addr:${address}`, `ip:${req.ip}`];
   const waiting = keys.find((k) => Date.now() - lastClaim(k) < cooldownMs);
   if (waiting) {
     return res.status(429).json({
@@ -88,7 +78,7 @@ app.post("/friendbot", async (req, res) => {
   keys.forEach(recordClaim);
 
   try {
-    const hash = await fundAccount(address, memo);
+    const hash = await fundAccount(address);
     res.json({ ok: true, hash, amount: CLAIM_AMOUNT, asset: ASSET_CODE });
   } catch (e) {
     keys.forEach(clearClaim);
