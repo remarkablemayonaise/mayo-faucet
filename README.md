@@ -1,72 +1,193 @@
-# Stellar Faucet
+# MayoCoin Faucet
 
-A custom faucet server for the Stellar network, allowing users to fund their accounts with a custom asset.
+A small Stellar-based faucet for distributing MayoCoin (MAYO) to users who want to try the token.
 
-## Table of Contents
+## What it does
 
-- [Getting Started](#getting-started)
-- [Prerequisites](#prerequisites)
-- [Installation](#installation)
-- [Usage](#usage)
-- [API Endpoints](#api-endpoints)
-- [Environment Variables](#environment-variables)
-- [License](#license)
+The faucet:
 
-## Getting Started
+- Runs on the Stellar public network.
+- Sends MAYO from a dedicated distributor account.
+- Allows users to request a fixed amount of MAYO.
+- Enforces a 24-hour cooldown on claims.
+- Supports an optional memo with each claim.
+- Checks that the recipient has a MAYO trustline before attempting payment.
+- Checks the distributor balance before sending.
+- Uses rate limiting and optional Cloudflare Turnstile protection.
+- Stores claim timestamps locally so the cooldown survives a restart.
 
-This project provides a simple faucet server for the Stellar network, allowing users to fund their accounts with a custom asset. The server uses the Stellar SDK to interact with the network and perform transactions.
+The web interface and MayoCoin artwork are served from `public/`.
 
-## Prerequisites
+## Important security information
 
-- Node.js (version 14 or higher)
-- npm (version 6 or higher)
-- Stellar SDK (version 13.1.0 or higher)
-- A Stellar account with a secret key (for the issuer and distributor)
+**Never commit live credentials or runtime data to Git.**
 
-## Installation
+The following files/directories are deliberately excluded from the repository:
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/bigger-tech/stellar-faucet.git
-   ```
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
-3. Create a `.env` file with the required environment variables (see **.env.dist** file for references).
+- `.env`
+- `.env.*` except `.env.dist`
+- `data/`
+- `node_modules/`
 
-## Usage
+The live distributor secret key belongs in the server's environment configuration only.
 
-1. Start the server:
-   ```bash
-   npm start
-   ```
-2. Open a web browser and navigate to [http://localhost:3000](http://localhost:3000).
-3. Use the `/friendbot` endpoint to fund an account with the custom asset (see API Endpoints below).
+The distributor secret key must **not** be the issuer's secret key.
 
-## API Endpoints
+`.env.dist` is an example configuration and contains no live secret.
 
-- `/:` Welcome page with instructions
-- `/friendbot`: Fund an account with the custom asset (requires address query parameter)
+## Configuration
 
-## Environment Variables
+Copy the example configuration to a local environment file and fill in the required values.
 
-The following environment variables are required:
-
-- `ISSUER_SECRET_KEY`: The secret key of the issuer account
-- `DISTRIBUTOR_SECRET_KEY`: The secret key of the distributor account
-- `SERVER_URL`: The URL of the Stellar horizon server (e.g. `https://horizon-testnet.stellar.org`)
-- `PORT`: The port number to listen on (default: 3000)
-
-Create a `.env` file with the following format:
-
-```
-ISSUER_SECRET_KEY=your-issuer-secret-key
-DISTRIBUTOR_SECRET_KEY=your-distributor-secret-key
-SERVER_URL=https://horizon-testnet.stellar.org
+```text
+NETWORK=public
 PORT=3000
+
+DISTRIBUTOR_SECRET_KEY=
+
+ASSET_CODE=MAYO
+ASSET_ISSUER=
+
+CLAIM_AMOUNT=100
+CLAIM_COOLDOWN_HOURS=24
+
+TURNSTILE_SITE_KEY=
+TURNSTILE_SECRET_KEY=
 ```
 
-## Licence
+The distributor account must hold MAYO and have sufficient XLM to pay Stellar transaction fees.
 
-This project is licensed under the ISC License.
+## Running the faucet
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Start the application using the project's normal Node.js start command.
+
+The application listens locally on:
+
+```text
+127.0.0.1:3000
+```
+
+A reverse proxy can expose it publicly.
+
+## Claim tracking
+
+Claim information is stored in:
+
+```text
+data/claims.json
+```
+
+This is runtime data and is intentionally not tracked by Git.
+
+The claim store records the last claim time for the relevant claim key and is used to enforce the cooldown.
+
+Deleting the file will remove the locally stored claim history, so do not do this casually.
+
+## Source layout
+
+```text
+.
+├── index.js
+├── package.json
+├── package-lock.json
+├── .env.dist
+├── public/
+│   ├── index.html
+│   └── mayocoin.png
+├── src/
+│   ├── config/
+│   │   └── environment.js
+│   └── services/
+│       ├── claimStore.js
+│       └── friendbotService.js
+└── data/
+    └── claims.json        # local runtime data, not in Git
+```
+
+## Git / deployment
+
+The repository is maintained as a backup of the running faucet.
+
+Before committing changes, check:
+
+```bash
+git status
+```
+
+Before pushing, make sure that live environment files and runtime data are not staged:
+
+```bash
+git ls-files .env .env.* data node_modules
+```
+
+The expected tracked environment file is:
+
+```text
+.env.dist
+```
+
+Live `.env` files, claim data and dependencies should not appear.
+
+## Updating the server
+
+The basic update process is:
+
+```bash
+git pull
+npm install
+```
+
+Then restart the faucet using the process manager/service currently running it.
+
+**Check the service configuration before restarting a production instance.**
+
+## Troubleshooting
+
+### Faucet cannot send MAYO
+
+Check:
+
+1. The distributor account has enough MAYO.
+2. The distributor account has enough XLM for fees.
+3. The recipient has a MAYO trustline.
+4. The configured asset code and issuer are correct.
+5. The distributor secret key belongs to the configured distributor account.
+6. The Stellar network is set to `public`.
+
+### A user cannot claim again
+
+The faucet deliberately enforces a cooldown.
+
+Check:
+
+```text
+data/claims.json
+```
+
+before changing or deleting claim data.
+
+### Configuration changes are not taking effect
+
+Restart the running Node.js process after changing environment configuration.
+
+## Repository history
+
+The original faucet code came from the `bigger-tech/stellar-faucet` project.
+
+This repository is the MayoCoin-specific maintained copy:
+
+`remarkablemayonaise/mayo-faucet`
+
+The old remote is retained locally as `old-origin` for reference.
+
+## Operational principle
+
+This faucet holds a limited amount of MayoCoin for distribution.
+
+Keep the distributor account separate from the MayoCoin issuer account and keep its secret key private.
