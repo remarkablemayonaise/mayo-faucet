@@ -1,3 +1,12 @@
 .env
 
 node_modules/
+# Local environment files
+.env.*
+!.env.dist
+
+# Runtime data
+data/
+
+# Dependencies
+node_modules/
